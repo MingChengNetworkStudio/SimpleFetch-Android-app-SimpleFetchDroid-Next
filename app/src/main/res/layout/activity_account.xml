@@ -23,7 +23,8 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- 顶部标题栏：返回网页首页 / 标题与实时网址 / 我已完成 / 隐藏底栏 / 刷新 -->
+        <!-- 顶部标题栏：返回网页首页 / 标题与实时网址 / 我已完成；
+             右上角「更多选项」由 Compose 层 MochiIconDropdown 覆盖在此处 -->
         <LinearLayout
             android:id="@+id/account_top_bar"
             android:layout_width="match_parent"
@@ -93,34 +94,6 @@
                 android:textStyle="bold"
                 android:singleLine="true"
                 android:visibility="gone" />
-
-            <!-- 「隐藏底栏」开关：开启后隐藏全局底部 Tab 栏；切出「账号」Tab 自动恢复，
-                 避免在其它页面失去导航，回到账号页时按开关状态再次隐藏 -->
-            <Switch
-                android:id="@+id/account_hide_bar_switch"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:minWidth="0dp"
-                android:switchMinWidth="32dp"
-                android:switchPadding="3dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="3dp"
-                android:text="@string/account_hide_bar"
-                android:textSize="9sp"
-                android:textColor="@color/md_on_surface_variant"
-                android:contentDescription="@string/account_hide_bar"
-                android:checked="false" />
-
-            <ImageButton
-                android:id="@+id/account_refresh_btn"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:src="@drawable/ic_refresh"
-                android:contentDescription="@string/account_refresh"
-                android:scaleType="fitCenter"
-                android:padding="8dp"
-                android:tint="@color/md_primary"
-                android:background="?android:attr/selectableItemBackgroundBorderless" />
         </LinearLayout>
 
         <!-- 加载进度条 -->

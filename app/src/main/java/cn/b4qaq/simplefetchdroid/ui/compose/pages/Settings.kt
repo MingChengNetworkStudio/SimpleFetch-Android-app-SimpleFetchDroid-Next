@@ -78,6 +78,7 @@ fun SettingsNextPage() {
     var transport by remember { mutableStateOf(p.transportMode) }
     var concurrent by remember { mutableStateOf(MainActivity.isConcurrent()) }
     var autoReconnect by remember { mutableStateOf(p.isAutoReconnectEnabled) }
+    var autoConnectOnStart by remember { mutableStateOf(p.isAutoConnectOnStartEnabled) }
     var reconnectDelayText by remember { mutableStateOf(p.reconnectDelaySeconds.toString()) }
     var reconnectMaxText by remember { mutableStateOf(p.reconnectMax.toString()) }
     var autoBridge by remember { mutableStateOf(p.isAutoBridgeRecentEnabled) }
@@ -137,6 +138,12 @@ fun SettingsNextPage() {
             key = "autoreconn", title = "意外断开后自动重连",
             checked = autoReconnect,
             onChange = { autoReconnect = it; p.isAutoReconnectEnabled = it },
+        )
+        toggleRow(
+            key = "autostart", title = "启动后自动连接上次设备",
+            subtitle = "每次打开应用时自动尝试连接上一次连接的设备",
+            checked = autoConnectOnStart,
+            onChange = { autoConnectOnStart = it; p.isAutoConnectOnStartEnabled = it },
         )
         mochiListSection(key = "reconn_params") {
             row("reconn_delay") {

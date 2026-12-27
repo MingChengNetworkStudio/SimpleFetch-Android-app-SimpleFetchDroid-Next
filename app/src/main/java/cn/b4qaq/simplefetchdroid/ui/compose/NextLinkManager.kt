@@ -411,6 +411,33 @@ object NextLinkManager {
         bump()
     }
 
+    /**
+     * 启动自动连接：开关开启时直接连接上一次连接的设备（需已保存 AuthKey）。
+     * 已有活动条目 / 未开启开关 / 缺少凭据时静默跳过，返回是否发起了连接。
+     */
+    @SuppressLint("MissingPermission")
+    fun autoConnectLastDevice(): Boolean {
+        val p = prefs()
+        if (!p.isAutoConnectOnStartEnabled()) return false
+        val mac = p.getLastDeviceMac()
+        if (mac.isEmpty()) return false
+        if (entryFor(mac) != null) return false
+        val key = p.getAuthKey(mac)
+        if (key.isEmpty()) {
+            log("启动自动连接：未找到上次设备 $mac 的 AuthKey，跳过")
+            return false
+        }
+        val dev = getRemoteDevice(mac)
+        if (dev == null) {
+            log("启动自动连接：无法获取上次设备 $mac，跳过")
+            return false
+        }
+        val name = p.getLastDeviceName().ifEmpty { mac }
+        log("启动自动连接: $name ($mac)")
+        connect(dev, key)
+        return true
+    }
+
     // ==================== 会话回调（对应主线 onXxxFor） ====================
 
     private class NextSessionListener(val mac: String) : DeviceSession.Listener {

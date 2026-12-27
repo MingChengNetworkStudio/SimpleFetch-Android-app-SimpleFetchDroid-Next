@@ -16,12 +16,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,13 +50,20 @@ import androidx.compose.ui.unit.sp
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.CompositionLocalProvider
 import cn.b4qaq.simplefetchdroid.BuildConfig
+import cn.b4qaq.simplefetchdroid.R
 import cn.b4qaq.simplefetchdroid.sf.SfBridge
+import ui.feice.mochi.basic.MochiIconDropdown
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.AboutPage
-import cn.b4qaq.simplefetchdroid.ui.compose.pages.AccountTabPage
-import cn.b4qaq.simplefetchdroid.ui.compose.pages.AccountWebHost
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.BindDialog
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.AppBridgePage
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.DevicesPage
@@ -80,6 +89,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import ui.feice.mochi.navigation.MochiNavigationRail
 import ui.feice.mochi.theme.ColorSchemeMode
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassStyle
@@ -203,6 +213,50 @@ object NextNav {
     }
 }
 
+/** 账号页宿主：持有与老 SF 完全一致的 AccountPage 原生实例（View 常驻、WebView 不随切页重建），
+ *  并承接快速绑定的绑定流程跳转与「我已完成」确认弹窗。 */
+object NextAccountHost {
+    /** 与老 SF MainActivity 相同构造的原生账号页；账号 Tab 首次组合时创建，Activity 退出时销毁。
+     *  必须是 Compose State：AndroidView factory 中赋值后要触发重组，顶栏「更多」菜单才会出现。 */
+    var page: cn.b4qaq.simplefetchdroid.ui.AccountPage? by mutableStateOf(null)
+
+    /** 账号页根布局（与 page 同生命周期缓存，切 Tab 复用同一实例）。 */
+    var rootView: android.view.View? = null
+
+    /** 「我已完成」确认弹窗（由 AccountPage 顶栏按钮回调触发）。 */
+    var showBindDone by mutableStateOf(false)
+
+    /** 待进入的绑定流程（账号页尚未创建时暂存，创建后立即消费）。 */
+    var pendingBind: BindTarget? by mutableStateOf(null)
+
+    /** 快速绑定结果跳转：进入老 SF 同款绑定流程（信息浮窗 / 一键绑定 / 我已完成）。 */
+    fun openBind(target: BindTarget) {
+        val p = page
+        if (p != null && !p.isDestroyedCompat()) {
+            p.openBindFlow(
+                target.product, target.deviceId, target.serial, target.apiKey,
+                target.sourceDesc, target.url, target.oneKey,
+            )
+        } else {
+            pendingBind = target
+        }
+        NextNav.select(NextTab.ACCOUNT.ordinal)
+    }
+
+    data class BindTarget(
+        val product: String?,
+        val deviceId: String?,
+        val serial: String?,
+        val apiKey: String?,
+        val sourceDesc: String,
+        val url: String,
+        val oneKey: Boolean,
+    )
+}
+
+private fun cn.b4qaq.simplefetchdroid.ui.AccountPage.isDestroyedCompat(): Boolean =
+    try { getWebView() == null } catch (_: Exception) { true }
+
 /** 统一收起输入法：需同时针对当前焦点窗口与 Activity 窗口，否则 Dialog 内输入框残留的 IME insets 会使后续 MochiDialog 整体上移。 */
 object NextIme {
     fun hide(context: android.content.Context, dialogToken: android.os.IBinder? = null) {
@@ -273,14 +327,23 @@ object NextIme {
 class NextMainActivity : ComponentActivity() {
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            // 权限授予结果回来后尝试启动自动连接（未开启开关时内部直接跳过）
+            NextLinkManager.autoConnectLastDevice()
+        }
+    /** 启动自动连接因缺权限而挂起，等待权限回调。 */
+    private var pendingAutoConnect = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         mochiEnableEdgeToEdge()
         super.onCreate(savedInstanceState)
         NextLinkManager.init(applicationContext)
         // 仅在首次创建时复位导航；权限弹窗/系统设置返回导致的重建不丢失二级页位置
-        if (savedInstanceState == null) NextNav.reset()
+        if (savedInstanceState == null) {
+            NextNav.reset()
+            // 「启动后自动连接上次设备」：等首页组合稳定后再尝试，避免抢占首帧
+            window.decorView.postDelayed({ autoConnectOnStartIfNeeded() }, 800)
+        }
         // 窗口底色跟随深浅模式，避免切换页面/底栏时露出浅色窗口背景
         syncWindowBackground()
         // 返回键：先退子页，再退回首页 Tab；MochiDialog / MochiContextMenu 的返回回调
@@ -324,17 +387,23 @@ class NextMainActivity : ComponentActivity() {
         // 避免输入法残留导致后续 MochiDialog 偏移、账号网页侧边栏错位
         window.decorView.post {
             NextIme.hide(this)
-            try { AccountWebHost.web?.requestLayout() } catch (_: Exception) { }
-            try { AccountWebHost.web?.invalidate() } catch (_: Exception) { }
+            val w = NextAccountHost.page?.webView
+            try { w?.requestLayout() } catch (_: Exception) { }
+            try { w?.invalidate() } catch (_: Exception) { }
             // 通知网页重新计算视口，修复输入法收起后 position:fixed 侧边栏面板错位
             try {
-                AccountWebHost.web?.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
+                w?.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
             } catch (_: Exception) { }
         }
     }
 
     override fun onDestroy() {
-        if (isFinishing) AccountWebHost.releaseOnFinish()
+        if (isFinishing) {
+            NextAccountHost.page?.destroy()
+            NextAccountHost.page = null
+            NextAccountHost.rootView = null
+            NextAccountHost.pendingBind = null
+        }
         super.onDestroy()
     }
 
@@ -352,6 +421,30 @@ class NextMainActivity : ComponentActivity() {
         }
         permissionLauncher.launch(perms)
     }
+
+    /** 「启动后自动连接上次设备」入口：权限齐备直接连接，缺权限先请求（回调里再连）。 */
+    private fun autoConnectOnStartIfNeeded() {
+        try {
+            val p = NextLinkManager.prefs()
+            if (!p.isAutoConnectOnStartEnabled()) return
+            if (pendingAutoConnect) return
+            val perms = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            val missing = perms.filter {
+                androidx.core.content.ContextCompat.checkSelfPermission(this, it) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isEmpty()) {
+                NextLinkManager.autoConnectLastDevice()
+            } else {
+                pendingAutoConnect = true
+                permissionLauncher.launch(missing.toTypedArray())
+            }
+        } catch (_: Exception) { }
+    }
 }
 
 @Composable
@@ -365,6 +458,12 @@ private fun AppRoot() {
         ?: ui.feice.mochi.theme.darkColorScheme(Color(0xFF3D7DFE))
     val bottomInset = with(LocalDensity.current) { WindowInsets.systemBars.getBottom(this).toDp() }
     val showBottomBar = !NextNav.hideBottomBar && !NextNav.hasSubPage()
+    // Mochi 宽屏与横屏指南：窗口可用宽度 ≥ 600dp（Medium）时根导航改用常驻侧栏
+    // （MochiNavigationRail PillPreset，88dp 贴起始边通高排布），替代悬浮胶囊底栏；
+    // 用户主动隐藏底栏（账号页「隐藏底部栏」）时同样收起侧栏
+    val useRail = !NextNav.hideBottomBar &&
+        ui.feice.mochi.theme.MochiDefaults.widthClass() != ui.feice.mochi.theme.MochiWidthClass.Compact
+    val railWidth = 88.dp
     // Mochi MochiPageTransition.MaterialSharedAxisX：进入子页用 smooth(460) 与 36.dp 水平共享轴位移；
     // 返回（尤其二级页回首页）用更快弹簧以贴近主线返回手感
     val sharedAxisSlide = remember { MochiSprings.smooth<androidx.compose.ui.unit.IntOffset>(460) }
@@ -412,14 +511,16 @@ private fun AppRoot() {
     val tabBackdrop = rememberMochiBackdrop(scheme.surface)
     // WebView 不能被离屏图形层录制（会导致 AuthKey 提取器整页灰化、账号页局部异常）；
     // 仅在非 WebView 的四个根 Tab 上启用背景采样，其余页面直接合成。
-    val captureBackdrop = showBottomBar && screen != Screen.Account
+    val captureBackdrop = (showBottomBar || useRail) && screen != Screen.Account
 
     // 整屏底色与主题同步，切页淡入淡出时不会露出白色窗口背景
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
         // 底栏背后保持透明：内容延伸至屏幕底部，由各根页面底部留白避开胶囊。
         // 背景录制源与毛玻璃底栏保持兄弟节点，避免玻璃采样自身。
+        // 宽屏 / 横屏侧栏模式下正文整体让出起始边 88dp 的通高侧栏。
         Box(
             Modifier.fillMaxSize()
+                .padding(start = if (useRail) railWidth else 0.dp)
                 .then(if (captureBackdrop) Modifier.mochiBackdropSource(tabBackdrop) else Modifier)
                 .padding(bottom = if (showBottomBar) 0.dp else bottomInset),
         ) {
@@ -449,7 +550,47 @@ private fun AppRoot() {
         if (bindReq > 0 && bindShownReq != bindReq) {
             BindDialog { bindShownReq = bindReq }
         }
-        if (showBottomBar) {
+        // 老 SF 同款「绑定是否已完成」确认弹窗：由原生账号页顶栏「我已完成」触发
+        if (NextAccountHost.showBindDone) {
+            MochiDialog(
+                visible = true,
+                onDismissRequest = { NextAccountHost.showBindDone = false },
+                title = activity.getString(R.string.bind_done_question),
+                message = activity.getString(R.string.bind_done_msg),
+                actions = kotlinx.collections.immutable.persistentListOf(
+                    MochiDialogAction(activity.getString(R.string.bind_done_ignore), MochiDialogActionRole.Cancel) {
+                        NextAccountHost.showBindDone = false
+                    },
+                    MochiDialogAction(activity.getString(R.string.bind_done_continue), MochiDialogActionRole.Default) {
+                        NextAccountHost.showBindDone = false
+                        val url = NextNav.bindFlowUrl.ifEmpty { "https://api.b4qaq.cn/user/devices" }
+                        NextAccountHost.openBind(
+                            NextAccountHost.BindTarget(null, null, null, null,
+                                activity.getString(R.string.bind_source_unknown), url, false),
+                        )
+                        NextLinkManager.appendLocalLog(activity.getString(R.string.bind_log_done_no))
+                    },
+                    MochiDialogAction(activity.getString(R.string.bind_done_yes_short), MochiDialogActionRole.Primary) {
+                        NextAccountHost.showBindDone = false
+                        NextNav.hideBindEntry()
+                        NextNav.bindFlowActive = false
+                        NextAccountHost.page?.clearBindFlow()
+                        NextLinkManager.appendLocalLog(activity.getString(R.string.bind_log_done_yes))
+                    },
+                ),
+            )
+        }
+        if (useRail) {
+            // 宽屏 / 横屏：常驻侧栏导航（PillPreset 贴起始边通高排布）
+            CompositionLocalProvider(LocalMochiBackdrop provides tabBackdrop) {
+                MochiNavigationRail(
+                    items = tabItems,
+                    selectedIndex = tab,
+                    onSelect = { NextNav.select(it) },
+                    modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
+                )
+            }
+        } else if (showBottomBar) {
             CompositionLocalProvider(LocalMochiBackdrop provides tabBackdrop) {
             MochiTabBar(
                 selectedIndex = tab,
@@ -486,7 +627,7 @@ private fun NextScreenContent(screen: Screen, activity: NextMainActivity, rev: I
     when (screen) {
         Screen.Home -> HomeScreen(activity, rev, logRev)
         Screen.RequestsLogs -> RequestsLogsPage(rev, logRev)
-        Screen.Account -> AccountTabPage()
+        Screen.Account -> AccountHostView(activity)
         Screen.Settings -> SettingsNextPage()
         Screen.Devices -> DevicesPage(activity)
         Screen.DeviceInfo -> DeviceInfoPage()
@@ -500,6 +641,101 @@ private fun NextScreenContent(screen: Screen, activity: NextMainActivity, rev: I
         Screen.Logs -> LogsPage()
         Screen.About -> AboutPage()
         is Screen.Web -> WebShellPage(screen.title, screen.url)
+    }
+}
+
+/** 账号 Tab：与老 SF 完全相同的原生 AccountPage 渲染（View 常驻、WebView 不重建、
+ *  自带实时网址栏 / 刷新 / 隐藏底栏 / 我已完成 / 信息浮窗 / 自动填入）。切 Tab 时
+ *  Compose 仅 detach / re-attach 同一 View 实例，WebView 状态与登录态不丢失。 */
+@Composable
+private fun AccountHostView(activity: NextMainActivity) {
+    val scheme = NextNav.themeController?.currentColorScheme()
+        ?: ui.feice.mochi.theme.darkColorScheme(Color(0xFF3D7DFE))
+    val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+    var moreOpen by remember { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxSize().background(scheme.surface)
+            // 防遮挡：App 为 edge-to-edge，原生顶栏会顶进状态栏、WebView 底部会被
+            // 系统手势条遮挡；按系统条 inset 让出空间（底栏胶囊由浮层覆盖，不影响）
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (isTablet) Modifier.widthIn(max = 760.dp) else Modifier),
+        ) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    var root = NextAccountHost.rootView
+                    if (root == null) {
+                        root = android.view.LayoutInflater.from(ctx)
+                            .inflate(cn.b4qaq.simplefetchdroid.R.layout.activity_account, null, false)
+                        NextAccountHost.rootView = root
+                        val page = cn.b4qaq.simplefetchdroid.ui.AccountPage(
+                            activity, root, NextLinkManager.prefs(),
+                            { NextAccountHost.showBindDone = true },
+                            { NextNav.hideBottomBar = NextAccountHost.page?.isBottomBarHidden ?: false },
+                        )
+                        NextAccountHost.page = page
+                        // 账号页创建前收到的绑定流程跳转（一键绑定 / 用户中心），创建后立即进入
+                        NextAccountHost.pendingBind?.let { t ->
+                            NextAccountHost.pendingBind = null
+                            page.openBindFlow(t.product, t.deviceId, t.serial, t.apiKey,
+                                t.sourceDesc, t.url, t.oneKey)
+                        }
+                    }
+                    root
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            // 顶栏右上角「更多选项」：Mochi 弹出菜单（刷新 / 浏览器打开 / 隐藏底部栏），
+            // 悬浮于原生顶栏之上，与老 SF 顶栏按钮位置一致
+            if (NextAccountHost.page != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .height(56.dp)
+                        .padding(end = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val page = NextAccountHost.page!!
+                    MochiIconDropdown(
+                        expanded = moreOpen,
+                        onExpandedChange = { moreOpen = it },
+                        items = persistentListOf(
+                            MochiItem(label = "刷新页面", onClick = { page.reloadPage() }),
+                            MochiItem(label = "在浏览器中打开此页面", onClick = { page.openInBrowser() }),
+                            MochiItem(
+                                label = if (NextNav.hideBottomBar) "显示底部栏" else "隐藏底部栏",
+                                divider = true,
+                                onClick = { page.toggleBottomBarHidden() },
+                            ),
+                        ),
+                        onItemClick = { moreOpen = false },
+                        modifier = Modifier.size(40.dp),
+                        size = 40.dp,
+                        icon = {
+                            Canvas(Modifier.size(20.dp)) {
+                                val r = 2.dp.toPx()
+                                for (i in 0..2) {
+                                    drawCircle(
+                                        scheme.primary, r,
+                                        Offset(size.width / 2f, size.height * (0.22f + i * 0.28f)),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+    // 返回键：网页可后退则网页后退，否则回首页 Tab（与老 SF 行为一致）；
+    // MochiDialog / MochiContextMenu 的返回回调后注册，会优先接管浮层关闭
+    androidx.activity.compose.BackHandler(enabled = NextAccountHost.page != null) {
+        val w = NextAccountHost.page?.webView
+        if (w != null && w.canGoBack()) w.goBack() else NextNav.select(0)
     }
 }
 

@@ -3,13 +3,41 @@
 > 本分支为 SF Next 路线：**全套 UI 由 Jetpack Compose + Mochi Compose 实现**，不再使用主线旧 View UI。
 >
 > - **独立包名**：`cn.b4qaq.simplefetchdroid.next`（可与正式版共存安装），应用名「SF Next」
-> - **版本**：1.5.230-sfnext-full（versionCode 237，R8 压缩版）
+> - **版本**：1.5.235-sfnext-full（versionCode 242，R8 压缩版）
 > - **整体布局（与 SF 主线一致）**：底部 4 个 Tab「首页 / 请求&日志 / 账号 / 设置」，每个 Tab 独立子页栈；首页只保留 Hero 连接卡片、绑定卡片、提示、最近应用与 6 张功能区卡片（不在首页铺开全部应用列表），开发者工具（file_drop / ws_bridge）收拢在「设备上应用同步器」子页，请求与日志归入「请求&日志」Tab，账号网页归入「账号」Tab，不再一页铺开所有功能
 > - **业务层**：与主线完全一致（BLE + SPP 双传输、Canopus、file_drop v2、ws_bridge、通知同步、应用/表盘管理、Eclipse/Eternal 同步器）
 > - **连接管理**：`NextLinkManager` 单例替代旧 MainActivity 的连接/扫描/自动重连职能；保活与通知转发服务自动识别 Next 会话
 > - **页面**：主页 / 连接设备（扫描 + 配对 + AuthKey 录入）/ 设备信息 / 应用与表盘 / 安装资源 / 文件投送 / WS 上屏 / 通知同步 / Eclipse / Eternal / 日志 / 设置（外观 / 传输方式 / 多设备 / 自动重连 / 开发者模式）
 > - Eclipse / Eternal 同步器直接复用 1.5.213 原实现（会话/消息/模型提供商/提示词/文件/备份恢复全部保留），Next 会话通过 `MainActivity` 静态访问器兼容
 > - 设置中的重连间隔 / 重连次数上限 / 安装分片发送延迟均为手动输入（与 SF 1.5.213 一致）；账号页为全屏内置浏览器并实时同步 URL 且顶栏防状态栏遮挡；连接设备页展示系统已配对设备、进入即扫描并实时刷新、支持手动输入 MAC 与对话框录入 AuthKey；各二级页面左上角带返回键且隐藏底部栏、进出带滑入淡出动效；应用桥接为独立页面并逐项显示桥接按钮；快速绑定 MingChengAPI 按主线流程发送 GET_DEVICEINFO / GET_APIKEY 并支持「一键绑定」（拼接 /bind 链接在账号页打开）与「前往用户中心进行绑定」；AuthKey 提取器支持网页文件选择弹窗；主页「最近桥接应用」可点击重连；请求&日志随新请求实时刷新；通知同步应用开关即时生效；管理设备应用/表盘与请求&日志的切换改为选项；安装资源支持先添加队列、调整顺序、单选目标设备与主线同款黑底日志窗；电量结果缓存到会话条目，切页返回不丢失；Eclipse / Eternal 同步器消息与桥接状态已完整路由；底部栏改用 Mochi 官方 `MochiTabBar` 融球胶囊（纯色模式），底栏背后透明无黑屏遮挡、内容可透过，窗口底色随主题同步以消除深色模式白条与切页白闪，各页保存 `LazyListState` 使二级页返回保留原滚动位置；自动桥接最近应用按主线完整实现（最近应用持久化目标 + 8 秒冷却 + 已桥接刷新重连 + Eternal 天气应用上线自动同步）；AuthKey 提取器按主线走自带文件选择器并直接定位 `/storage/emulated/0/Download/wearablelog/`，回传剪贴板 AuthKey 后确认连接；设备信息页去掉产品与 IMEI、新增 AuthKey（默认遮蔽点击显示），所有字段长按复制并附小字提示；主页设备名称等行尾文本改用 `value` 避免标题被截断；首页/请求&日志/设置页底部改为透明留白消除空白卡片；全部日志页（请求&日志、运行日志、文件投送、WS 上屏、安装日志窗）改用 Mochi 官方 `MochiLogView`；全部对话框（AuthKey 录入、手动 MAC、剪贴板确认、快速绑定）改用 Mochi 官方 `MochiDialog`；账号页 WebView 全局保活，切 Tab 不刷新、仅右上角刷新按钮或主动跳转时加载；二级页打开/返回转场改为 Material 3 水平共享轴（进入 `smooth(460)` + 36.dp 位移，返回 `smooth(180)` 更快）；启用 R8 全模式与资源压缩显著减小安装后包体；主页状态/设备名称与设备信息页长字段改用全宽键值行完整显示不截断；修复快速绑定弹窗点击「已准备开始」被自动关闭的问题；请求&日志页按主线显示绿色 `[成功]` 徽标并可点击请求记录查看详情/复制链接；扫描页已保存 AuthKey 的设备置顶显示；设备日志页新增「读取闪退日志」「读取本应用日志」；应用桥接页改为直接显示 `MochiDownloadButton` 连接/断开按钮在快应用名称右侧（保留按钮内加载态，不再折叠展开）
+
+### v1.5.235 更新
+
+- **横屏 / 宽屏优化（按 Mochi 宽屏指南）**：窗口可用宽度 ≥600dp（`MochiDefaults.widthClass()` Medium 及以上）时，根导航由悬浮胶囊底栏切换为 Mochi 官方 `MochiNavigationRail` 常驻侧栏（PillPreset，88dp 贴起始边通高排布，毛玻璃采样保留），正文整体让出侧栏宽度；各页沿用 Mochi 骨架的内容限宽（640dp）自动居中；账号页「隐藏底部栏」时侧栏同步收起。
+- **新增「启动后自动连接上次设备」设置开关**（设置页，默认关闭）：开启后每次打开应用自动尝试连接上一次连接的设备（读取已保存 AuthKey 直接发起连接）；蓝牙权限未授予时先请求权限、授予回调后再连接，未保存凭据 / 已连接时静默跳过。
+
+### v1.5.234 更新
+
+- **二次验证网页黑屏修复**：小米账号二次验证由 Dialog 内嵌 WebView 改为独立全屏 Activity `MiTwoFactorActivity`（补齐宽视口 / 站内跳转 / 第三方 Cookie / 错误提示与 1 秒 Cookie 轮询），规避 Dialog 独立窗口 WebView 渲染黑屏；验证成功自动回传 `passToken / userId / cUserId` 续登，保留「返回登录」与「我已完成验证」。
+- **账号中心右上角「更多」恢复显示**：`NextAccountHost.page` 改为 Compose State，原生账号页在 `AndroidView` factory 中创建后触发重组，顶栏 `MochiIconDropdown` 三点菜单立即可见。
+- **小米账号密码改为安全输入**：密码输入框启用 `MochiDialogTextField(secure = true)`，输入内容掩码显示。
+
+### v1.5.233 更新
+
+- **账号页「更多选项」改用 Mochi Compose 弹出**：原生 `PopupMenu` 替换为 `MochiIconDropdown`（悬浮于顶栏右上角，与原生顶栏对齐），菜单项：刷新页面 / 在浏览器中打开此页面 / 隐藏（显示）底部栏；原生层只保留 `reloadPage / openInBrowser / toggleBottomBarHidden` 回调接口。
+- **小米账号二次验证全屏显示**：触发两步验证时弹窗切换为全屏验证面板——顶部标题栏（返回登录）+ 全高验证网页 + 底部「我已完成验证」按钮，不再压缩在居中小卡片内。
+
+### v1.5.232 更新
+
+- **连接页分割异常修复**：扫描卡片内「手动输入 MAC」「从小米账号同步 AuthKey」两行由裸文本改为标准 `MochiListRow`（标题 + 副标题），与其它行渲染一致，消除行间明显分割线与空隙不齐。
+- **小米账号二次验证窗口**：登录返回 `notificationUrl` 时不再只提示错误，弹窗内直接切换为内嵌验证网页（短信 / 扫码），完成后点「我已完成验证」，自动从 WebView Cookie 提取 `passToken / userId / cUserId` 走 `loginAfterTwoFactor` 续登（重跑 serviceLogin 拿 ssecurity / serviceToken），全程无需离开弹窗。
+- **账号页顶栏防遮挡**：App 为 edge-to-edge，原生账号页顶栏会顶进状态栏、网页底部被系统手势条遮挡；现按 `statusBars / navigationBars` inset 让出空间，顶栏与网页均完整可见。
+- **账号页顶栏「更多选项」菜单**：原「隐藏底栏」开关与刷新按钮合并为一个三点「更多」按钮，点击弹出菜单：刷新页面 / 在浏览器中打开此页面（`ACTION_VIEW` 当前网址）/ 隐藏（显示）底部栏（按当前状态切换文案）。
+
+### v1.5.231 更新
+- 账号页改回老 SF 原生渲染：复用老 SF 的 `AccountPage`（View 常驻、WebView 不随切页重建，实时网址栏 / 刷新 / 隐藏底栏开关 / 「我已完成」按钮 / 绑定信息浮窗全部回归），Compose 侧 `AccountTabPage` 与 `AccountWebHost` 移除；快速绑定的一键绑定 / 前往用户中心走 `NextAccountHost.openBind` 进入老 SF 同款绑定流程；返回键网页可后退则后退，否则回首页 Tab；平板限宽居中适配保留
+- 自动保存密码回归：`SFDAccount` JS 注入自动填入（React/Vue 受控组件兼容、SPA 延迟渲染重试），仅对 `b4qaq.cn` 白名单域名注入与记忆，凭据写入应用私有 SharedPreferences
+- 新增小米账号同步 AuthKey（借鉴 OronBox）：设备页「从小米账号同步 AuthKey」入口，账号密码登录小米账号（6 区域可选，两步验证时给出提示），拉取账号下绑定设备列表（MAC / AuthKey / 固件版本），按 MAC 匹配点击写入本地设备；协议与 OronBox 一致（serviceLogin → serviceLoginAuth2 → STS，RC4 drop-1024 + SHA-256 signedNonce + SHA-1 签名），会话持久化、失效自动续期
 
 ### v1.5.230 更新
 - 平板端账号页显示异常修复 + 平板 UI 适配：① WebView 启用宽视口 + 概览模式并锁定 textZoom，平板系统字体缩放不再撑破网页布局；② 保活 WebView 在平板旋转 / 窗口尺寸变化后残留 `scrollX` 会把网页整体平移出视口（表现为内容偏到屏幕一侧、另一侧空白），宽度变化时自动归零水平滚动；③ 平板（最小屏宽 ≥600dp）账号页整体限宽 760dp 居中，超宽屏上网页正常渲染不再拉伸

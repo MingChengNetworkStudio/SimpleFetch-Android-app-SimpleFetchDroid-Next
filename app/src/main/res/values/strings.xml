@@ -350,8 +350,12 @@
     <string name="account_refresh">刷新页面</string>
     <string name="account_reloading">正在刷新页面…</string>
     <string name="account_hide_bar">隐藏底栏</string>
-    <string name="account_hide_bar_on">已隐藏底部栏，关闭开关可恢复</string>
+    <string name="account_hide_bar_on">已隐藏底部栏，可在「更多选项」中恢复</string>
     <string name="account_hide_bar_off">已恢复底部栏</string>
+    <string name="account_more">更多选项</string>
+    <string name="account_open_browser">在浏览器中打开此页面</string>
+    <string name="account_menu_hide_bar">隐藏底部栏</string>
+    <string name="account_menu_show_bar">显示底部栏</string>
     <string name="log_detail_entry">详情 ›</string>
     <string name="req_requesting">请求中</string>
     <string name="req_success">成功</string>

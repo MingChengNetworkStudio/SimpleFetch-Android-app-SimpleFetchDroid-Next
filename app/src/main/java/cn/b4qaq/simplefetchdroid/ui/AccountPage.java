@@ -145,9 +145,7 @@ public class AccountPage {
     private final TextView title;
     private final TextView urlHint;
     private final ImageButton homeBtn;
-    private final ImageButton refreshBtn;
     private final TextView doneBtn;
-    private final Switch hideBarSwitch;
 
     private View floatPanel;
     private View floatHeader;
@@ -192,9 +190,7 @@ public class AccountPage {
         title = root.findViewById(R.id.account_title);
         urlHint = root.findViewById(R.id.account_url_hint);
         homeBtn = root.findViewById(R.id.account_home_btn);
-        refreshBtn = root.findViewById(R.id.account_refresh_btn);
         doneBtn = root.findViewById(R.id.account_done_btn);
-        hideBarSwitch = root.findViewById(R.id.account_hide_bar_switch);
 
         floatPanel = root.findViewById(R.id.bind_float_panel);
         floatHeader = root.findViewById(R.id.bind_float_header);
@@ -215,7 +211,7 @@ public class AccountPage {
 
         // 左上角：返回网页首页 /user/overview（不再切回 App 首页 Tab）
         homeBtn.setOnClickListener(v -> goWebHome());
-        refreshBtn.setOnClickListener(v -> reload());
+        // 顶栏右上角「更多选项」由 Compose 层的 MochiIconDropdown 承担（见 NextMainActivity）
         // 顶栏「我已完成」：先把网页带回网站首页 /user/overview 并结束绑定流程，
         // 再由 MainActivity 弹「绑定是否已完成」确认框（尚未完成可重新回到绑定页继续）。
         doneBtn.setOnClickListener(v -> {
@@ -234,8 +230,6 @@ public class AccountPage {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             keyboardSwitch.setThumbTintList(accentTint);
             keyboardSwitch.setTrackTintList(accentTint);
-            hideBarSwitch.setThumbTintList(accentTint);
-            hideBarSwitch.setTrackTintList(accentTint);
         }
         keyboardSwitch.setOnCheckedChangeListener((v, on) -> {
             allowKeyboard = on;
@@ -244,14 +238,6 @@ public class AccountPage {
                     : R.string.bind_float_keyboard_off));
             if (!on) hideKeyboard();
             syncAllowKeyboardToJs();
-        });
-
-        // 顶栏「隐藏底栏」：开关状态仅账号页生效，由 MainActivity 统一同步全局底栏显隐
-        hideBarSwitch.setOnCheckedChangeListener((v, on) -> {
-            bottomBarHidden = on;
-            toast(act.getString(on ? R.string.account_hide_bar_on
-                    : R.string.account_hide_bar_off));
-            if (onBottomBarToggle != null) onBottomBarToggle.run();
         });
 
         configureWebView();
@@ -303,6 +289,42 @@ public class AccountPage {
         public void onFieldDone() {
             main.post(onFieldDone);
         }
+    }
+
+    // ==================== 供 Compose「更多选项」菜单调用的公开接口 ====================
+
+    /** 刷新当前页面。 */
+    public void reloadPage() {
+        reload();
+    }
+
+    /** 用系统浏览器打开当前网页地址。 */
+    public void openInBrowser() {
+        try {
+            String url = currentWebUrl();
+            if (url == null || url.isEmpty()) url = ACCOUNT_URL;
+            act.startActivity(new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) { }
+    }
+
+    /** 切换底部栏显隐（仅账号页生效，MainActivity 统一同步全局底栏）。 */
+    public void toggleBottomBarHidden() {
+        bottomBarHidden = !bottomBarHidden;
+        toast(act.getString(bottomBarHidden
+                ? R.string.account_hide_bar_on : R.string.account_hide_bar_off));
+        if (onBottomBarToggle != null) onBottomBarToggle.run();
+    }
+
+    /** 当前网页实际地址（跟随网页内跳转与 SPA 路由更新）。 */
+    private String currentWebUrl() {
+        try {
+            if (webView != null) {
+                String u = webView.getUrl();
+                if (u != null && !u.isEmpty()) return u;
+            }
+        } catch (Exception ignored) { }
+        return loadedUrl;
     }
 
     // ==================== 网页导航 ====================
@@ -368,6 +390,11 @@ public class AccountPage {
     /** 顶栏「隐藏底栏」开关状态；MainActivity 据此同步全局底栏。 */
     public boolean isBottomBarHidden() {
         return bottomBarHidden;
+    }
+
+    /** 常驻 WebView 暴露给宿主（IME 修复 / 视口重算等需要直接操作时使用）。 */
+    public WebView getWebView() {
+        return webView;
     }
 
     /**
@@ -576,15 +603,7 @@ public class AccountPage {
         if (webView != null) webView.setBackgroundColor(bg);
         int icon = oblique ? OBLIQUE_ICON : act.getColor(R.color.md_primary);
         homeBtn.setImageTintList(ColorStateList.valueOf(icon));
-        refreshBtn.setImageTintList(ColorStateList.valueOf(icon));
         doneBtn.setTextColor(icon);
-        hideBarSwitch.setTextColor(oblique ? 0xFF8E9AB2
-                : act.getColor(R.color.md_on_surface_variant));
-        ColorStateList barTint = ColorStateList.valueOf(oblique ? OBLIQUE_ICON : ACCENT);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            hideBarSwitch.setThumbTintList(barTint);
-            hideBarSwitch.setTrackTintList(barTint);
-        }
 
         int ink = oblique ? act.getColor(R.color.oblique_ink) : act.getColor(R.color.md_on_surface);
         int dim = oblique ? act.getColor(R.color.oblique_dim) : act.getColor(R.color.md_on_surface_variant);

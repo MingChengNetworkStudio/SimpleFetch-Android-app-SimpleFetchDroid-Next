@@ -153,6 +153,13 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- 小米账号二次验证全屏页（独立 Activity 承载 WebView，避免 Dialog 内黑屏） -->
+        <activity
+            android:name=".misync.MiTwoFactorActivity"
+            android:exported="false"
+            android:theme="@style/NextAppTheme"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- 内置文件选择器（AuthKey 提取器选日志 / 数据库，定位 /Download/wearablelog） -->
         <activity
             android:name=".ui.FilePickerActivity"

@@ -59,6 +59,15 @@ public final class Prefs {
         return sp.getBoolean("auto_reconnect", false);
     }
 
+    /** 每次应用开启后自动连接上一次连接的设备。 */
+    public void setAutoConnectOnStartEnabled(boolean on) {
+        sp.edit().putBoolean("auto_connect_on_start", on).apply();
+    }
+
+    public boolean isAutoConnectOnStartEnabled() {
+        return sp.getBoolean("auto_connect_on_start", false);
+    }
+
     /** 自动重连间隔（秒），默认 10 秒。 */
     public void setReconnectDelaySeconds(int sec) {
         sp.edit().putInt("reconnect_delay_sec", sec).apply();

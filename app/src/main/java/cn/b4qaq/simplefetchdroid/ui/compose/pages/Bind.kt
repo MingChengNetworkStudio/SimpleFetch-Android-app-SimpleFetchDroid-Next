@@ -42,9 +42,9 @@ import androidx.compose.ui.unit.sp
 import cn.b4qaq.simplefetchdroid.R
 import cn.b4qaq.simplefetchdroid.sf.SfBridge
 import cn.b4qaq.simplefetchdroid.ui.AccountPage
+import cn.b4qaq.simplefetchdroid.ui.compose.NextAccountHost
 import cn.b4qaq.simplefetchdroid.ui.compose.NextLinkManager
 import cn.b4qaq.simplefetchdroid.ui.compose.NextNav
-import cn.b4qaq.simplefetchdroid.ui.compose.NextTab
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
@@ -215,27 +215,16 @@ fun BindDialog(onDismiss: () -> Unit) {
         onDispose { stopTasks() }
     }
 
-    /** 与主线 openAccountBindPage 一致：切到账号 Tab 并在常驻 WebView 中加载目标绑定页。 */
-    fun openAccountBindPage(url: String) {
-        NextNav.bindFlowUrl = url
-        NextNav.bindFlowActive = true
-        val web = AccountWebHost.web
-        if (web != null) {
-            // 常驻 WebView 已存在：直接加载目标并取消待打开地址
-            NextNav.accountTargetUrl = ""
-            AccountWebHost.target(url)
-        } else {
-            // 账号页尚未组合：由首次组合的 initialUrl 加载目标
-            NextNav.accountTargetUrl = url
-        }
-        NextNav.select(NextTab.ACCOUNT.ordinal)
-        // 账号页已挂载但 WebView 尚未完成初始化的兜底
-        if (AccountWebHost.web == null) {
-            NextNav.accountTargetUrl = url
-        }
+    /** 与老 SF 一致：切到账号 Tab 并进入原生 AccountPage 的绑定流程（顶栏「我已完成」+ 信息浮窗）。 */
+    fun openAccountBindPage(url: String, oneKey: Boolean) {
+        NextAccountHost.openBind(
+            NextAccountHost.BindTarget(
+                product, deviceId, serial, apiKey, sourceDesc, url, oneKey,
+            ),
+        )
     }
 
-    /** 一键绑定：与主线 openBindOneKey 一致，拼接 /bind?deviceName=&deviceId=&onlyId= 并在账号 Tab 打开。 */
+    /** 一键绑定：与主线 openBindOneKey 一致，拼接 /bind?deviceName=&deviceId=&onlyId= 进入绑定流程。 */
     fun openBindOneKey() {
         if (product == null || deviceId == null || serial == null) {
             Toast.makeText(context, R.string.bind_onekey_missing, Toast.LENGTH_LONG).show()
@@ -246,7 +235,7 @@ fun BindDialog(onDismiss: () -> Unit) {
                 "&onlyId=" + Uri.encode(serial)
         NextLinkManager.appendLocalLog(context.getString(R.string.bind_log_onekey) + url)
         stopTasks()
-        openAccountBindPage(url)
+        openAccountBindPage(url, oneKey = true)
         onDismiss()
     }
 
@@ -436,7 +425,7 @@ fun BindDialog(onDismiss: () -> Unit) {
                                 dialogTextButton(context.getString(R.string.bind_goto_user), scheme.onSurfaceVariant) {
                                     stopTasks()
                                     NextLinkManager.appendLocalLog(context.getString(R.string.bind_log_open_user))
-                                    openAccountBindPage(AccountPage.DEVICES_URL)
+                                    openAccountBindPage(AccountPage.DEVICES_URL, oneKey = false)
                                     onDismiss()
                                 }
                             }

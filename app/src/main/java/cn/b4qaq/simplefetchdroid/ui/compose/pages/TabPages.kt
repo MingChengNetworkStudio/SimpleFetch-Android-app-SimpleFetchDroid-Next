@@ -1,11 +1,6 @@
 package cn.b4qaq.simplefetchdroid.ui.compose.pages
 
-import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.Uri
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -23,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.b4qaq.simplefetchdroid.R
 import cn.b4qaq.simplefetchdroid.sf.SfBridge
-import cn.b4qaq.simplefetchdroid.ui.AccountPage
 import cn.b4qaq.simplefetchdroid.ui.EclipseSyncActivity
 import cn.b4qaq.simplefetchdroid.ui.EternalSyncActivity
 import cn.b4qaq.simplefetchdroid.ui.compose.NextBackButton
@@ -52,7 +45,6 @@ import cn.b4qaq.simplefetchdroid.ui.compose.NextNav
 import cn.b4qaq.simplefetchdroid.ui.compose.Screen
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
@@ -329,233 +321,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.LogsContent(
                 Toast.makeText(context, "已清空", Toast.LENGTH_SHORT).show()
             })
         }
-    }
-}
-
-// ==================== Tab 2：账号（全屏内置浏览器，WebView 实例常驻不随切页刷新） ====================
-
-/** 账号页 WebView 全局保活：切 Tab / 进二级页只重新挂载原视图，不重建、不重新 loadUrl。 */
-object AccountWebHost {
-    var web: WebView? = null
-    var currentUrl by mutableStateOf(AccountPage.ACCOUNT_URL)
-    var loading by mutableStateOf(false)
-    var progress by mutableIntStateOf(0)
-    var loadedUrl = ""
-
-    @SuppressLint("SetJavaScriptEnabled")
-    fun ensure(context: android.content.Context, initialUrl: String): WebView {
-        web?.let { return it }
-        return WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            // 平板适配：宽视口 + 概览模式，配合网页 meta viewport 全宽渲染；
-            // 锁定 textZoom 避免平板系统字体缩放把网页布局撑破
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.textZoom = 100
-            // 保活 WebView 在平板旋转 / 窗口尺寸变化后残留 scrollX，会把网页整体平移出视口
-            // （表现为网页内容偏移到屏幕一侧、另一侧露出空白）；宽度变化时归零水平滚动
-            addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
-                if (r - l != oldR - oldL) {
-                    val y = scrollY
-                    post { scrollTo(0, y) }
-                }
-            }
-            webViewClient = object : WebViewClient() {
-                @Deprecated("Deprecated in Java")
-                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = false
-                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                    AccountWebHost.currentUrl = url
-                    AccountWebHost.loadedUrl = url
-                    AccountWebHost.loading = true
-                    AccountWebHost.progress = 0
-                }
-                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                    currentUrl = url
-                }
-                override fun onPageFinished(view: WebView, url: String) {
-                    currentUrl = url
-                    loading = false
-                }
-                override fun onReceivedError(
-                    view: WebView, errorCode: Int, description: String?, failingUrl: String
-                ) {
-                    loading = false
-                    Toast.makeText(context, "网页加载失败", Toast.LENGTH_SHORT).show()
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView, newProgress: Int) {
-                    AccountWebHost.progress = newProgress
-                }
-            }
-            loadUrl(initialUrl).also { loadedUrl = initialUrl }
-        }.also { web = it }
-    }
-
-    fun target(url: String) {
-        val w = web ?: return
-        if (loadedUrl == url) return
-        loadedUrl = url
-        w.loadUrl(url)
-    }
-    fun refresh() { loadedUrl = web?.url ?: ""; web?.reload() }
-
-    /** 仅在 Activity 真正退出时释放，切 Tab / 配置变化不销毁 WebView。 */
-    fun releaseOnFinish() {
-        try { web?.destroy() } catch (_: Exception) { }
-        web = null
-        loadedUrl = ""
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun AccountTabPage() {
-    val context = LocalContext.current
-    // 快速绑定「一键绑定 / 前往用户中心」的目标 URL 在账号页首次组合时作为初始地址加载
-    val initialUrl = remember {
-        val pending = NextNav.accountTargetUrl
-        if (pending.isNotEmpty()) pending else AccountWebHost.currentUrl.ifEmpty { AccountPage.ACCOUNT_URL }
-    }
-    val currentUrl = AccountWebHost.currentUrl
-    val loading = AccountWebHost.loading
-    val progress = AccountWebHost.progress
-    var webRef by remember { mutableStateOf<WebView?>(null) }
-    var showBindDone by remember { mutableStateOf(false) }
-    var showMore by remember { mutableStateOf(false) }
-    val scheme = NextNav.themeController?.currentColorScheme()
-        ?: darkColorScheme(Color(0xFF3D7DFE))
-
-    LaunchedEffect(Unit) { NextNav.accountOpened = true }
-
-    // 账号页已挂载时收到新的绑定跳转目标，仅此时主动加载一次
-    LaunchedEffect(NextNav.accountTargetUrl) {
-        val url = NextNav.accountTargetUrl
-        if (url.isNotEmpty()) {
-            NextNav.accountTargetUrl = ""
-            AccountWebHost.target(url)
-        }
-    }
-
-    fun goBackWebOrHome() {
-        val w = AccountWebHost.web ?: webRef
-        if (w?.canGoBack() == true) w.goBack()
-        else NextNav.select(0)
-    }
-
-    /** 与主线 AccountPage.goWebHome + showBindDoneDialog 一致：网页回首页并弹出完成确认。 */
-    fun completeBindFlow() {
-        NextNav.bindFlowActive = false
-        val w = AccountWebHost.web
-        if (w != null && w.url != AccountPage.ACCOUNT_URL) {
-            AccountWebHost.target(AccountPage.ACCOUNT_URL)
-        }
-        showBindDone = true
-    }
-
-    BackHandler { goBackWebOrHome() }
-
-    // 平板适配：屏宽 ≥600dp 时账号页整体限宽 760dp 居中，避免网页在超宽屏上拉伸/错位
-    val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
-    Box(
-        Modifier.fillMaxSize().background(scheme.surface),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(Modifier.fillMaxSize().then(if (isTablet) Modifier.widthIn(max = 760.dp) else Modifier)) {
-            // 顶栏：主页 / 实时网址 / 隐藏底栏 / 刷新（对应 SF 账号页顶栏）
-            // windowInsetsPadding 防止状态栏遮挡顶栏
-            Row(
-                Modifier.fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NextBackButton(onClick = { goBackWebOrHome() })
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text("账号", color = scheme.onSurface)
-                    Text(currentUrl, color = scheme.onSurfaceVariant, maxLines = 1)
-                }
-                if (NextNav.bindFlowActive) {
-                    MochiButton(onClick = { completeBindFlow() }) {
-                        Text(context.getString(R.string.bind_web_done))
-                    }
-                    Spacer(Modifier.width(6.dp))
-                }
-                // 右上角更多选项：刷新 / 在浏览器中打开此页面 / 隐藏(显示)底部栏
-                MochiButton(onClick = { showMore = true }) { Text("更多") }
-            }
-            if (loading) {
-                Box(Modifier.fillMaxWidth().height(2.dp).background(scheme.surfaceContainer)) {
-                    Box(Modifier.fillMaxWidth(progress / 100f).height(2.dp).background(scheme.primary))
-                }
-            }
-            AndroidView(
-                factory = { AccountWebHost.ensure(it, initialUrl).also { w -> webRef = w } },
-                update = { webRef = it },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
-        }
-    }
-    // 「我已完成」确认弹窗：与主线 showBindDoneDialog 一致（已完成 / 未完成并继续 / 忽略）
-    if (showBindDone) {
-        MochiDialog(
-            visible = true,
-            onDismissRequest = { showBindDone = false },
-            title = context.getString(R.string.bind_done_question),
-            message = context.getString(R.string.bind_done_msg),
-            actions = persistentListOf(
-                MochiDialogAction(context.getString(R.string.bind_done_ignore), MochiDialogActionRole.Cancel) {
-                    showBindDone = false
-                },
-                MochiDialogAction(context.getString(R.string.bind_done_continue), MochiDialogActionRole.Default) {
-                    showBindDone = false
-                    val url = NextNav.bindFlowUrl.ifEmpty { AccountPage.DEVICES_URL }
-                    NextNav.bindFlowActive = true
-                    AccountWebHost.target(url)
-                    NextLinkManager.appendLocalLog(context.getString(R.string.bind_log_done_no))
-                },
-                MochiDialogAction(context.getString(R.string.bind_done_yes_short), MochiDialogActionRole.Primary) {
-                    showBindDone = false
-                    NextNav.hideBindEntry()
-                    NextNav.bindFlowActive = false
-                    NextLinkManager.appendLocalLog(context.getString(R.string.bind_log_done_yes))
-                },
-            ),
-        )
-    }
-    // 右上角更多选项：刷新 / 在浏览器中打开此页面 / 隐藏(显示)底部栏
-    if (showMore) {
-        MochiDialog(
-            visible = true,
-            onDismissRequest = { showMore = false },
-            title = "更多选项",
-            actions = persistentListOf(
-                MochiDialogAction("刷新", MochiDialogActionRole.Default) {
-                    showMore = false
-                    AccountWebHost.refresh()
-                },
-                MochiDialogAction("在浏览器中打开此页面", MochiDialogActionRole.Default) {
-                    showMore = false
-                    val url = AccountWebHost.currentUrl
-                    if (url.startsWith("http")) {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "未找到可用的浏览器", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-                MochiDialogAction(
-                    if (NextNav.hideBottomBar) "显示底部栏" else "隐藏底部栏",
-                    MochiDialogActionRole.Default,
-                ) {
-                    showMore = false
-                    NextNav.hideBottomBar = !NextNav.hideBottomBar
-                },
-            ),
-        )
     }
 }
 

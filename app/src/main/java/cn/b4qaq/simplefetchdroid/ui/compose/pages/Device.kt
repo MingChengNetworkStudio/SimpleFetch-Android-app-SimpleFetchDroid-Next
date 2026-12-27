@@ -91,6 +91,7 @@ fun DevicesPage(activity: NextMainActivity) {
     var keyInput by remember { mutableStateOf("") }
     var scanAll by remember { mutableStateOf(NextLinkManager.isScanAll()) }
     var showManualMac by remember { mutableStateOf(false) }
+    var showMiSync by remember { mutableStateOf(false) }
     var macInput by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
@@ -147,14 +148,17 @@ fun DevicesPage(activity: NextMainActivity) {
                 )
             }
             row("manual") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    ui.feice.mochi.basic.Text(
-                        context.getString(R.string.hero_manual_mac_hint),
-                        color = scheme.onSurfaceVariant,
-                        style = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
-                        modifier = Modifier.clickable { macInput = ""; showManualMac = true },
-                    )
-                }
+                MochiListRow(
+                    title = context.getString(R.string.hero_manual_mac_hint),
+                    onClick = { macInput = ""; showManualMac = true },
+                )
+            }
+            row("misync") {
+                MochiListRow(
+                    title = "从小米账号同步 AuthKey",
+                    subtitle = "登录小米账号自动拉取账号下手表的 AuthKey，免去手动提取",
+                    onClick = { showMiSync = true },
+                )
             }
         }
 
@@ -438,6 +442,11 @@ fun DevicesPage(activity: NextMainActivity) {
                 )
             },
         )
+    }
+
+    // 小米账号同步 AuthKey（借鉴 OronBox 云同步）：登录 → 拉设备列表 → 按 MAC 写入
+    if (showMiSync) {
+        MiSyncDialog(onDismiss = { showMiSync = false })
     }
 
     // 与主线 showUseClipboardKeyDialog 一致：提取器回传剪贴板 AuthKey 后询问是否连接
