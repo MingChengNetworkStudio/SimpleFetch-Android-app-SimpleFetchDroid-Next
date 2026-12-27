@@ -624,6 +624,28 @@ public class AccountPage {
         applyRowTheme();
     }
 
+    /** 由 SF Next 的 MochiTheme 配色驱动原生顶栏（橙线上方）：
+     *  ThemeController 切换深浅色 / 主题色时不改 Android uiMode，resources 的 values-night
+     *  不会生效，所以直接接收 Compose 当前配色来同步顶栏背景、文字与图标。 */
+    public void applyMochiColors(int surface, int onSurface, int onSurfaceVariant, int primary, boolean dark) {
+        this.oblique = dark;
+        root.setBackgroundColor(surface);
+        topBar.setBackgroundColor(surface);
+        title.setTextColor(onSurface);
+        urlHint.setTextColor(onSurfaceVariant);
+        if (webView != null) webView.setBackgroundColor(surface);
+        homeBtn.setImageTintList(ColorStateList.valueOf(primary));
+        doneBtn.setTextColor(primary);
+        if (dark) {
+            floatPanel.setBackground(new CutCornerDrawable(
+                    act.getColor(R.color.oblique_panel), act.getColor(R.color.oblique_line),
+                    dp(1), dp(16)));
+        } else {
+            floatPanel.setBackgroundResource(R.drawable.bind_float_bg);
+        }
+        applyRowTheme();
+    }
+
     /** 对动态生成的行应用当前主题；分类标题固定蓝色，「下一项」所在行高亮。 */
     private void applyRowTheme() {
         if (floatRows == null) return;

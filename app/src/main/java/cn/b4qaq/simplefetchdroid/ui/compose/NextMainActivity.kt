@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,7 @@ import cn.b4qaq.simplefetchdroid.ui.compose.pages.BindDialog
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.AppBridgePage
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.DevicesPage
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.DeviceInfoPage
+import cn.b4qaq.simplefetchdroid.ui.compose.pages.DeviceLogPullPage
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.FileDropPage
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.InstallPage
 import cn.b4qaq.simplefetchdroid.ui.compose.pages.LogsPage
@@ -115,6 +117,7 @@ sealed interface Screen {
     data object WsBridge : Screen
     data object NotifSync : Screen
     data object Logs : Screen
+    data object DeviceLogPull : Screen
     data object About : Screen
     data class Web(val url: String, val title: String) : Screen
 }
@@ -162,8 +165,22 @@ object NextNav {
     fun listStateFor(key: String): LazyListState =
         synchronized(listStates) { listStates.getOrPut(key) { LazyListState() } }
 
-    fun applyTheme(mode: ColorSchemeMode) {
-        themeController = ThemeController(mode, Color(0xFF3D7DFE))
+    /** 就地更新 ThemeController 而不是重建，才能触发 Mochi 420ms Oklab 配色过渡。 */
+    fun applyTheme(
+        mode: ColorSchemeMode,
+        keyColor: Long? = null,
+        palette: ui.feice.mochi.theme.PaletteStyle? = null,
+        contrast: Double? = null,
+        pureBlackDark: Boolean? = null,
+    ) {
+        val c = themeController ?: ThemeController(mode, Color(keyColor ?: NextTheme.DEFAULT_KEY_COLOR)).also {
+            themeController = it
+        }
+        c.colorSchemeMode = mode
+        if (keyColor != null) c.keyColor = Color(keyColor)
+        if (palette != null) c.paletteStyle = palette
+        if (contrast != null) c.contrastLevel = contrast
+        if (pureBlackDark != null) c.pureBlackDark = pureBlackDark
     }
 
     fun rootOf(i: Int): Screen = when (i) {
@@ -357,7 +374,15 @@ class NextMainActivity : ComponentActivity() {
             }
         })
         setContent {
-            val initial = remember { ThemeController(NextTheme.schemeMode(this), keyColor = Color(0xFF3D7DFE)) }
+            val initial = remember {
+                ThemeController(
+                    colorSchemeMode = NextTheme.schemeMode(this),
+                    keyColor = Color(NextTheme.keyColor(this)),
+                    paletteStyle = NextTheme.paletteStyle(this),
+                    contrastLevel = NextTheme.contrastLevel(this),
+                    pureBlackDark = NextTheme.pureBlackDark(this),
+                )
+            }
             if (NextNav.themeController == null) NextNav.themeController = initial
             val controller = NextNav.themeController ?: initial
             MochiTheme(controller = controller) {
@@ -639,6 +664,7 @@ private fun NextScreenContent(screen: Screen, activity: NextMainActivity, rev: I
         Screen.WsBridge -> WsBridgePage()
         Screen.NotifSync -> NotificationSyncPage()
         Screen.Logs -> LogsPage()
+        Screen.DeviceLogPull -> DeviceLogPullPage()
         Screen.About -> AboutPage()
         is Screen.Web -> WebShellPage(screen.title, screen.url)
     }
@@ -686,6 +712,16 @@ private fun AccountHostView(activity: NextMainActivity) {
                         }
                     }
                     root
+                },
+                update = { _ ->
+                    // 深色 / 主题色切换时同步原生顶栏（橙线上方）与信息浮窗
+                    NextAccountHost.page?.applyMochiColors(
+                        scheme.surface.toArgb(),
+                        scheme.onSurface.toArgb(),
+                        scheme.onSurfaceVariant.toArgb(),
+                        scheme.primary.toArgb(),
+                        scheme.isDark,
+                    )
                 },
                 modifier = Modifier.fillMaxSize(),
             )

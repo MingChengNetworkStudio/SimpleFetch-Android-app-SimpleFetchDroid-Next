@@ -50,6 +50,7 @@ import cn.b4qaq.simplefetchdroid.sf.SfBridge
 import cn.b4qaq.simplefetchdroid.ui.compose.NextBackButton
 import cn.b4qaq.simplefetchdroid.ui.compose.NextLinkManager
 import cn.b4qaq.simplefetchdroid.ui.compose.NextNav
+import cn.b4qaq.simplefetchdroid.ui.compose.Screen
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiButton
@@ -988,6 +989,14 @@ fun LogsPage() {
                     loadBand()
                     toast(context, "已清空")
                 })
+            }
+            row("pull_device_log") {
+                MochiListRow(
+                    title = "拉取设备日志",
+                    subtitle = "从已连接手环导出日志归档，支持分享与移入下载目录",
+                    chevron = true,
+                    onClick = { NextNav.push(Screen.DeviceLogPull) },
+                )
             }
         }
     }

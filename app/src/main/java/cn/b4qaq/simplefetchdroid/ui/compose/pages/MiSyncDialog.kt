@@ -60,6 +60,7 @@ fun MiSyncDialog(onDismiss: () -> Unit) {
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var region by remember { mutableStateOf(MiAccountSync.Region.CN) }
+    var regionPicker by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var devices by remember { mutableStateOf<List<MiAccountSync.CloudDevice>?>(null) }
@@ -178,14 +179,11 @@ fun MiSyncDialog(onDismiss: () -> Unit) {
                             secure = true,
                         )
                         Text(
-                            "区域：${region.label}（点击切换）",
+                            "区域：${region.label} ▾（点击选择）",
                             color = scheme.primary,
                             modifier = Modifier
                                 .padding(top = 12.dp)
-                                .clickable {
-                                    region = MiAccountSync.Region.entries[
-                                        (MiAccountSync.Region.entries.indexOf(region) + 1) % MiAccountSync.Region.entries.size]
-                                },
+                                .clickable { regionPicker = true },
                         )
                     } else {
                         Text(
@@ -293,6 +291,68 @@ fun MiSyncDialog(onDismiss: () -> Unit) {
                                         throw e
                                     }
                                     android.os.Handler(android.os.Looper.getMainLooper()).post { devices = list }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 区域选择弹出层：覆盖在当前自绘 Dialog 之上，不额外开窗口，避免输入法 insets 偏移
+            if (regionPicker) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { regionPicker = false },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier
+                            .padding(horizontal = 48.dp)
+                            .widthIn(max = 320.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(scheme.surface)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { }
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Text(
+                            "选择登录区域",
+                            color = scheme.onSurfaceVariant,
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                        for (r in MiAccountSync.Region.entries) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        region = r
+                                        regionPicker = false
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    r.label,
+                                    color = if (r == region) scheme.primary else scheme.onSurface,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        fontSize = 15.sp,
+                                        fontWeight = if (r == region) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (r == region) {
+                                    Text(
+                                        "✓",
+                                        color = scheme.primary,
+                                        style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+                                    )
                                 }
                             }
                         }

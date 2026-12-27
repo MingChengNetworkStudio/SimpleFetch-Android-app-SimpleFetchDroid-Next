@@ -5,20 +5,33 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import cn.b4qaq.simplefetchdroid.R
 import cn.b4qaq.simplefetchdroid.service.KeepAliveService
@@ -37,6 +51,11 @@ import cn.b4qaq.simplefetchdroid.ui.compose.NextLinkManager
 import cn.b4qaq.simplefetchdroid.ui.compose.NextNav
 import cn.b4qaq.simplefetchdroid.ui.compose.NextTheme
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiDialogScrollContent
+import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
@@ -44,6 +63,7 @@ import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.theme.ColorSchemeMode
+import ui.feice.mochi.theme.PaletteStyle
 
 private fun androidx.compose.foundation.lazy.LazyListScope.toggleRow(
     key: String, title: String, subtitle: String? = null, checked: Boolean, onChange: (Boolean) -> Unit,
@@ -69,6 +89,237 @@ private fun androidx.compose.foundation.lazy.LazyListScope.valueRow(
     }
 }
 
+private data class ChoiceOption(
+    val label: String,
+    val selected: Boolean,
+    val subtitle: String? = null,
+    val swatch: Long? = null,
+    val dismissOnClick: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+private data class ChoiceSheet(
+    val title: String,
+    val options: List<ChoiceOption>,
+)
+
+/** 通用单选弹出层：替代点击循环切换，避免误点并直观展示当前选项。 */
+@Composable
+private fun ChoiceSheetDialog(sheet: ChoiceSheet, onDismiss: () -> Unit) {
+    val scheme = NextNav.themeController?.currentColorScheme()
+        ?: ui.feice.mochi.theme.darkColorScheme(Color(0xFF3D7DFE))
+    MochiDialog(
+        visible = true,
+        onDismissRequest = onDismiss,
+        title = sheet.title,
+        actions = kotlinx.collections.immutable.persistentListOf(
+            MochiDialogAction("取消", MochiDialogActionRole.Cancel) { onDismiss() },
+        ),
+        content = {
+            MochiDialogScrollContent {
+                Column(Modifier.fillMaxWidth()) {
+                    for (opt in sheet.options) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    opt.onClick()
+                                    if (opt.dismissOnClick) onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (opt.swatch != null) {
+                                Canvas(Modifier.width(20.dp).height(20.dp)) {
+                                    drawCircle(Color(opt.swatch))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    opt.label,
+                                    color = if (opt.selected) scheme.primary else scheme.onSurface,
+                                    style = TextStyle(
+                                        fontSize = 15.sp,
+                                        fontWeight = if (opt.selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                )
+                                if (opt.subtitle != null) {
+                                    Text(
+                                        opt.subtitle,
+                                        color = scheme.onSurfaceVariant,
+                                        style = TextStyle(fontSize = 12.sp),
+                                    )
+                                }
+                            }
+                            if (opt.selected) {
+                                Text(
+                                    "✓",
+                                    color = scheme.primary,
+                                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** HSV(h:0..360, s:0..1, v:0..1) → ARGB Long（供 Mochi ThemeController 作种子色）。 */
+private fun hsvToArgb(h: Float, s: Float, v: Float): Long {
+    val hh = (((h % 360f) + 360f) % 360f) / 60f
+    val ss = s.coerceIn(0f, 1f)
+    val vv = v.coerceIn(0f, 1f)
+    val c = vv * ss
+    val x = c * (1f - kotlin.math.abs(hh % 2f - 1f))
+    val m = vv - c
+    val (r, g, b) = when (hh.toInt()) {
+        0 -> Triple(c, x, 0f)
+        1 -> Triple(x, c, 0f)
+        2 -> Triple(0f, c, x)
+        3 -> Triple(0f, x, c)
+        4 -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val ri = ((r + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val gi = ((g + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val bi = ((b + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    return 0xFF000000L or (ri.toLong() shl 16) or (gi.toLong() shl 8) or bi.toLong()
+}
+
+/** ARGB Long → HSV(h:0..360, s:0..1, v:0..1)。 */
+private fun argbToHsv(argb: Long): FloatArray {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val d = max - min
+    val h = when {
+        d == 0f -> 0f
+        max == r -> ((g - b) / d) % 6f
+        max == g -> (b - r) / d + 2f
+        else -> (r - g) / d + 4f
+    } * 60f
+    val s = if (max == 0f) 0f else d / max
+    return floatArrayOf((h + 360f) % 360f, s, max)
+}
+
+/** 自定义主题色弹出层：色板选色相/明度 + 彩度滑块，改动实时驱动 ThemeController。 */
+@Composable
+private fun CustomColorDialog(
+    initialColor: Long,
+    initialChroma: Float,
+    onApply: (Long, Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = NextNav.themeController?.currentColorScheme()
+        ?: ui.feice.mochi.theme.darkColorScheme(Color(0xFF3D7DFE))
+    val initHsv = remember(initialColor) { argbToHsv(initialColor) }
+    var hue by remember { mutableFloatStateOf(initHsv[0]) }
+    var chroma by remember { mutableFloatStateOf(initialChroma.coerceIn(0f, 1f)) }
+    var value by remember { mutableFloatStateOf(initHsv[2].coerceIn(0.05f, 1f)) }
+    val currentArgb = hsvToArgb(hue, chroma, value)
+
+    fun apply(h: Float, c: Float, v: Float) = onApply(hsvToArgb(h, c, v), c)
+
+    fun pick(x: Float, y: Float, w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        val nh = (x / w).coerceIn(0f, 1f) * 360f
+        val nv = (1f - (y / h).coerceIn(0f, 1f)).coerceIn(0.05f, 1f)
+        hue = nh
+        value = nv
+        apply(nh, chroma, nv)
+    }
+
+    MochiDialog(
+        visible = true,
+        onDismissRequest = onDismiss,
+        title = "自定义主题色",
+        actions = kotlinx.collections.immutable.persistentListOf(
+            MochiDialogAction("完成", MochiDialogActionRole.Primary) { onDismiss() },
+        ),
+        content = {
+            MochiDialogScrollContent {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .pointerInput(chroma) {
+                                detectTapGestures { pick(it.x, it.y, size.width, size.height) }
+                            }
+                            .pointerInput(chroma) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    pick(change.position.x, change.position.y, size.width, size.height)
+                                }
+                            },
+                    ) {
+                        Canvas(Modifier.fillMaxWidth().height(160.dp)) {
+                            val cols = 30
+                            val rows = 14
+                            val cw = size.width / cols
+                            val ch = size.height / rows
+                            for (r in 0 until rows) {
+                                val v = 1f - (r + 0.5f) / rows
+                                for (c in 0 until cols) {
+                                    val h = (c + 0.5f) / cols * 360f
+                                    drawRect(
+                                        color = Color(hsvToArgb(h, chroma, v).toInt()),
+                                        topLeft = androidx.compose.ui.geometry.Offset(c * cw, r * ch),
+                                        size = androidx.compose.ui.geometry.Size(cw + 0.6f, ch + 0.6f),
+                                    )
+                                }
+                            }
+                            val px = (hue / 360f) * size.width
+                            val py = (1f - value) * size.height
+                            val center = androidx.compose.ui.geometry.Offset(px, py)
+                            drawCircle(Color.White, radius = 11.dp.toPx(), center = center)
+                            drawCircle(Color(currentArgb.toInt()), radius = 8.dp.toPx(), center = center)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.width(24.dp).height(24.dp)) {
+                            drawCircle(Color(currentArgb))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "自定义 · #${(currentArgb and 0xFFFFFFL).toString(16).padStart(6, '0').uppercase()}",
+                            color = scheme.onSurface,
+                            style = TextStyle(fontSize = 14.sp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("彩度 ${(chroma * 100).toInt()}%", color = scheme.onSurfaceVariant,
+                        style = TextStyle(fontSize = 13.sp))
+                    MochiSlider(
+                        value = chroma,
+                        onValueChange = { chroma = it; apply(hue, it, value) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("明度 ${(value * 100).toInt()}%", color = scheme.onSurfaceVariant,
+                        style = TextStyle(fontSize = 13.sp))
+                    MochiSlider(
+                        value = value,
+                        onValueChange = { value = it; apply(hue, chroma, it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("拖动色板选择色相与明度，滑动彩度调节鲜艳程度，改动实时生效",
+                        color = scheme.onSurfaceVariant, style = TextStyle(fontSize = 12.sp))
+                }
+            }
+        },
+    )
+}
+
 // ==================== 设置页 ====================
 
 @Composable
@@ -87,6 +338,51 @@ fun SettingsNextPage() {
     var reconnectMax by remember { mutableStateOf(p.reconnectMax) }
     var sendDelay by remember { mutableStateOf(p.installSendDelayMs) }
     var scheme by remember { mutableStateOf(NextTheme.schemeMode(context)) }
+    var keyColor by remember { mutableLongStateOf(NextTheme.keyColor(context)) }
+    var palette by remember { mutableStateOf(NextTheme.paletteStyle(context)) }
+    var pureBlack by remember { mutableStateOf(NextTheme.pureBlackDark(context)) }
+    var choice by remember { mutableStateOf<ChoiceSheet?>(null) }
+    var customColorSheet by remember { mutableStateOf(false) }
+
+    /** 更新 ThemeController 并持久化，立即生效（420ms Oklab 过渡）。 */
+    fun updateTheme(
+        mode: ColorSchemeMode = scheme,
+        color: Long = keyColor,
+        style: PaletteStyle = palette,
+        black: Boolean = pureBlack,
+    ) {
+        scheme = mode; keyColor = color; palette = style; pureBlack = black
+        NextTheme.setSchemeMode(context, mode)
+        NextTheme.setKeyColor(context, color)
+        NextTheme.setPaletteStyle(context, style)
+        NextTheme.setPureBlackDark(context, black)
+        NextNav.applyTheme(mode, color, style, NextTheme.contrastLevel(context), black)
+        (context as? cn.b4qaq.simplefetchdroid.ui.compose.NextMainActivity)?.syncWindowBackground()
+    }
+
+    fun schemeLabel(m: ColorSchemeMode) = when (m) {
+        ColorSchemeMode.Light -> "浅色"
+        ColorSchemeMode.Dark -> "深色"
+        ColorSchemeMode.MonetSystem -> "壁纸取色"
+        ColorSchemeMode.MonetLight -> "壁纸浅色"
+        ColorSchemeMode.MonetDark -> "壁纸深色"
+        else -> "跟随系统"
+    }
+
+    fun paletteLabel(s: PaletteStyle) = when (s) {
+        PaletteStyle.TonalSpot -> "柔和"
+        PaletteStyle.Expressive -> "表现力"
+        PaletteStyle.Vibrant -> "鲜艳"
+        PaletteStyle.Content -> "内容"
+        PaletteStyle.Fidelity -> "保真"
+        PaletteStyle.Neutral -> "中性"
+    }
+
+    fun transportLabel(t: String) = when (t) {
+        "spp" -> "优先 SPP"
+        "ble" -> "仅 BLE"
+        else -> "自动"
+    }
 
     fun toast(s: String) = Toast.makeText(context, s, Toast.LENGTH_SHORT).show()
 
@@ -112,20 +408,104 @@ fun SettingsNextPage() {
     MochiLazyLargeTitleScaffold(title = "设置", listState = NextNav.listStateFor("settings")) {
         valueRow(
             key = "scheme", title = "外观模式",
-            value = when (scheme) { ColorSchemeMode.Light -> "浅色"; ColorSchemeMode.Dark -> "深色"; else -> "跟随系统" },
+            value = schemeLabel(scheme),
             onClick = {
-                val next = when (scheme) { ColorSchemeMode.System -> ColorSchemeMode.Light; ColorSchemeMode.Light -> ColorSchemeMode.Dark; else -> ColorSchemeMode.System }
-                scheme = next
-                NextTheme.setSchemeMode(context, next)
-                cn.b4qaq.simplefetchdroid.ui.compose.NextNav.applyTheme(next)
+                val modes = listOf(
+                    ColorSchemeMode.System, ColorSchemeMode.Light, ColorSchemeMode.Dark,
+                    ColorSchemeMode.MonetSystem, ColorSchemeMode.MonetLight, ColorSchemeMode.MonetDark,
+                )
+                choice = ChoiceSheet(
+                    title = "外观模式",
+                    options = modes.map { m ->
+                        ChoiceOption(
+                            label = schemeLabel(m),
+                            selected = m == scheme,
+                            onClick = { updateTheme(mode = m) },
+                        )
+                    },
+                )
             },
         )
+        mochiListSection(key = "theme_color") {
+            row("key_color") {
+                val colorName = NextTheme.PRESET_COLORS.firstOrNull { it.second == keyColor }?.first
+                    ?: "自定义 #${(keyColor and 0xFFFFFFL).toString(16).padStart(6, '0').uppercase()}"
+                MochiListRow(
+                    title = "主题色",
+                    subtitle = "选择预设种子色，或自定义调色板与彩度",
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Canvas(Modifier.width(18.dp).height(18.dp)) {
+                                drawCircle(Color(keyColor))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(colorName, style = TextStyle(fontSize = 13.sp))
+                        }
+                    },
+                    onClick = {
+                        choice = ChoiceSheet(
+                            title = "主题色",
+                            options = NextTheme.PRESET_COLORS.map { (name, value) ->
+                                ChoiceOption(
+                                    label = name,
+                                    selected = value == keyColor,
+                                    subtitle = "#${(value and 0xFFFFFFL).toString(16).padStart(6, '0').uppercase()}",
+                                    swatch = value,
+                                    onClick = { updateTheme(color = value) },
+                                )
+                            } + ChoiceOption(
+                                label = "自定义…",
+                                selected = NextTheme.PRESET_COLORS.none { it.second == keyColor },
+                                subtitle = "调色板选色 + 彩度调节",
+                                swatch = NextTheme.customColor(context),
+                                dismissOnClick = false,
+                                onClick = { choice = null; customColorSheet = true },
+                            ),
+                        )
+                    },
+                )
+            }
+            row("palette") {
+                MochiListRow(
+                    title = "色板风格",
+                    subtitle = "取色算法（PaletteStyle）",
+                    trailing = { Text(paletteLabel(palette), style = TextStyle(fontSize = 13.sp)) },
+                    onClick = {
+                        choice = ChoiceSheet(
+                            title = "色板风格",
+                            options = PaletteStyle.entries.map { s ->
+                                ChoiceOption(
+                                    label = paletteLabel(s),
+                                    selected = s == palette,
+                                    onClick = { updateTheme(style = s) },
+                                )
+                            },
+                        )
+                    },
+                )
+            }
+            row("pure_black") {
+                MochiListRow(
+                    title = "纯黑深色",
+                    subtitle = "深色模式下使用纯黑画布",
+                    trailing = { MochiSwitch(checked = pureBlack, onCheckedChange = { updateTheme(black = it) }) },
+                )
+            }
+        }
         valueRow(
             key = "transport", title = "连接传输方式",
-            value = when (transport) { "spp" -> "优先 SPP"; "ble" -> "仅 BLE"; else -> "自动" },
+            value = transportLabel(transport),
             onClick = {
-                transport = when (transport) { "auto" -> "spp"; "spp" -> "ble"; else -> "auto" }
-                p.transportMode = transport
+                choice = ChoiceSheet(
+                    title = "连接传输方式",
+                    options = listOf("auto", "spp", "ble").map { t ->
+                        ChoiceOption(
+                            label = transportLabel(t),
+                            selected = t == transport,
+                            onClick = { transport = t; p.transportMode = t },
+                        )
+                    },
+                )
             },
         )
         toggleRow(
@@ -228,6 +608,22 @@ fun SettingsNextPage() {
             }
         }
         item(key = "bottom_pad") { Spacer(Modifier.height(112.dp + bottomInset)) }
+    }
+    val activeChoice = choice
+    if (activeChoice != null) {
+        ChoiceSheetDialog(activeChoice) { choice = null }
+    }
+    if (customColorSheet) {
+        CustomColorDialog(
+            initialColor = NextTheme.customColor(context),
+            initialChroma = NextTheme.customChroma(context),
+            onApply = { argb, chroma ->
+                NextTheme.setCustomColor(context, argb)
+                NextTheme.setCustomChroma(context, chroma)
+                updateTheme(color = argb)
+            },
+            onDismiss = { customColorSheet = false },
+        )
     }
 }
 

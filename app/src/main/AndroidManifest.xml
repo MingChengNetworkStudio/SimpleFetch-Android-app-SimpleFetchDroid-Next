@@ -54,6 +54,17 @@
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true">
 
+        <!-- 分享拉取到的设备日志归档 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- SF Next：Compose + Mochi 主页（launcher） -->
         <activity
             android:name=".ui.compose.NextMainActivity"
